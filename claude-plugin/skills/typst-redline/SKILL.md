@@ -45,14 +45,15 @@ If the session has a tool for sending files to the user, send the PDFs with it. 
 
 ## If a tool is missing
 
-If `typst` or `typst-redline` is not on `PATH`, install the release binary for this platform into `~/.local/bin` (and add that to `PATH` for the session). On Linux x86_64:
+If `typst` or `typst-redline` is not on `PATH`, tell the user which is missing and ask before installing anything. With their consent, install the release binary for this platform into `~/.local/bin` (and add that to `PATH` for the session), checking the `typst-redline` archive against its `.sha256` before unpacking it. On Linux x86_64:
 
 ```sh
 mkdir -p ~/.local/bin
-curl -sSL https://github.com/typst/typst/releases/latest/download/typst-x86_64-unknown-linux-musl.tar.xz \
-  | tar -xJ --strip-components=1 -C ~/.local/bin typst-x86_64-unknown-linux-musl/typst
-curl -sSL https://github.com/cvsvensson/typst-redline/releases/latest/download/typst-redline-x86_64-unknown-linux-musl.tar.gz \
-  | tar -xz -C ~/.local/bin typst-redline
+curl -sSL https://github.com/typst/typst/releases/latest/download/typst-x86_64-unknown-linux-musl.tar.xz   | tar -xJ --strip-components=1 -C ~/.local/bin typst-x86_64-unknown-linux-musl/typst
+cd "$(mktemp -d)"
+a=typst-redline-x86_64-unknown-linux-musl
+curl -fsSLO https://github.com/cvsvensson/typst-redline/releases/latest/download/$a.tar.gz      -O https://github.com/cvsvensson/typst-redline/releases/latest/download/$a.sha256
+sha256sum -c $a.sha256 && tar -xzf $a.tar.gz -C ~/.local/bin typst-redline
 ```
 
-Other platforms use the same release page with their target name: `aarch64-unknown-linux-musl`, `aarch64-apple-darwin`, `x86_64-apple-darwin`, and `x86_64-pc-windows-msvc` as a `.zip`. If no release fits, `cargo install --locked --git https://github.com/cvsvensson/typst-redline`.
+If the check fails, stop and tell the user. Other platforms use the same release page with their target name: `aarch64-unknown-linux-musl`, `aarch64-apple-darwin`, `x86_64-apple-darwin` (use `shasum -a 256 -c` on macOS), and `x86_64-pc-windows-msvc` as a `.zip`. If no release fits, `cargo install --locked --git https://github.com/cvsvensson/typst-redline`.
