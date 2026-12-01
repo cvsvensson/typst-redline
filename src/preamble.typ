@@ -66,7 +66,8 @@
 // of others (`redline-presets`); their keys replace these in order. A stroke takes the
 // fields it leaves out from its default, and its paint from the colour that
 // `redline-strokes` names, so that `del: green` also colours the
-// strike-through.
+// strike-through. `--input redline-style-files=(name, ...)` names the files
+// among the parts, for the summary.
 #let redline-defaults = (
   ins: rgb("#1565c0"),
   // Behind inserted text: `none` for no highlight.
@@ -2095,6 +2096,8 @@
     context {
       let notes = ()
       if redline-fallback-note != none { notes.push(redline-fallback-note) }
+      let files = eval(sys.inputs.at("redline-style-files", default: "()"))
+      if files.len() > 0 { notes.push[The marks are styled by #files.map(redline-mono).join(", ", last: " and ").] }
       let unbarred = query(<redline-unbarred>).map(redline-value).flatten()
       if unbarred.len() > 0 {
         let at = query(selector(<redline-tag>).or(<redline-move>)).map(t => t.location()).filter(l => l.page() in unbarred)
