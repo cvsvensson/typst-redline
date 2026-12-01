@@ -6,7 +6,7 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 
-use tree::{Tree, clear, git, output};
+use tree::{Tree, clear, git, output, real_parent};
 use typst_redline::{
     Anchor, Change, ChangeKind, Commit, History, Moves, OLD_DIR, Options, PREAMBLE, PREAMBLE_PATH, Placed, PlacedKind,
     Redline, Side, Version, composite, preamble_takes_moves, project_files, redline,
@@ -1299,9 +1299,9 @@ fn alone(a: &Args, staging: &Path, spec: &Spec) -> Option<String> {
                 .filter(|p| !files.contains(p))
                 .map(String::as_str)
                 .collect();
-            tree.copy(&files.iter().map(String::as_str).collect::<Vec<_>>(), &copy)
+            tree.copy(&files.iter().map(String::as_str).collect::<Vec<_>>(), &copy, "")
                 .ok()?;
-            worktree.copy(&untracked, &copy).ok()?;
+            worktree.copy(&untracked, &copy, "").ok()?;
             copy.clone()
         }
     };
@@ -1817,7 +1817,7 @@ fn stage(dir: &Path, old: &Spec, new: &Spec, result: &Redline) -> Result<Vec<Str
                 }
             }
         }
-        tree.copy(&fresh, &dir.join(sub))?;
+        tree.copy(&fresh, dir, sub)?;
     }
     Ok(extra)
 }
@@ -1842,7 +1842,7 @@ fn moved_folder(old: &str, new: &str) -> Option<(String, String)> {
 fn write(dir: &Path, files: &[(String, String)]) -> Result<(), String> {
     for (path, content) in files {
         let to = dir.join(path);
-        std::fs::create_dir_all(to.parent().unwrap())
+        real_parent(dir, path)
             .and_then(|_| clear(&to))
             .and_then(|_| std::fs::write(&to, content))
             .map_err(|e| format!("{}: {e}", to.display()))?;
@@ -1872,15 +1872,20 @@ fn deps_args(deps: bool, root: &Path) -> Vec<OsString> {
 
 /// The files of the project in `dir` that the last compile there read, other
 /// than the files of the tool. Typst writes the paths relative to the
-/// working directory where it can, so they are compared canonicalized.
+/// working directory where it can, so the folder of each that is `dir` is
+/// found canonicalized; the rest is kept as written, as it may go through a
+/// staged link.
 fn read_deps(dir: &Path) -> Option<Vec<String>> {
     let list = std::fs::read(dir.join(DEPS)).ok()?;
     let root = std::fs::canonicalize(dir).ok()?;
     let cwd = std::env::current_dir().ok()?;
     let relative = |p: &[u8]| {
-        let path = std::fs::canonicalize(cwd.join(std::str::from_utf8(p).ok()?)).ok()?;
+        let path = cwd.join(std::str::from_utf8(p).ok()?);
+        let at_root = path
+            .ancestors()
+            .find(|a| std::fs::canonicalize(a).is_ok_and(|a| a == root))?;
         let parts: Option<Vec<&str>> = path
-            .strip_prefix(&root)
+            .strip_prefix(at_root)
             .ok()?
             .components()
             .map(|c| c.as_os_str().to_str())

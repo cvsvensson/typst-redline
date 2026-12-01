@@ -2853,6 +2853,53 @@ fn a_linked_folder_is_staged_as_a_copy() {
     );
 }
 
+/// A linked folder is read only where the document reads it: one that also
+/// holds a folder nobody may read still compiles, and a change read through it
+/// is marked.
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_is_read_only_where_used() {
+    use std::os::unix::fs::PermissionsExt;
+    if !typst_available() {
+        return;
+    }
+    let dir = temp_dir("linked-folder-used");
+    std::fs::create_dir_all(dir.join("new-ext/closed")).unwrap();
+    std::fs::create_dir(dir.join("old-ext")).unwrap();
+    for (side, word) in [("o", "old"), ("n", "new")] {
+        std::fs::create_dir(dir.join(side)).unwrap();
+        std::fs::write(
+            dir.join(side).join("main.typ"),
+            "#let name = \"ch\"
+#include \"sub/\" + name + \".typ\"
+",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join(format!("{word}-ext/ch.typ")),
+            format!(
+                "The {word} chapter.
+"
+            ),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(dir.join(format!("{word}-ext")), dir.join(side).join("sub")).unwrap();
+    }
+    let closed = |mode| std::fs::set_permissions(dir.join("new-ext/closed"), std::fs::Permissions::from_mode(mode));
+    closed(0o000).unwrap();
+    let out = cli(&dir, &["o/main.typ", "n/main.typ", "--keep-typ"]);
+    closed(0o755).unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    if stderr.contains("the included path is computed") {
+        return;
+    }
+    let kept = Path::new(stderr.lines().find_map(|l| l.strip_prefix("kept ")).unwrap()).to_path_buf();
+    let chapter = without_ids(&std::fs::read_to_string(kept.join("sub/ch.typ")).unwrap());
+    remove_kept(&kept);
+    assert!(chapter.contains("#redline-ins()[new]"), "{chapter}");
+}
+
 #[test]
 fn bad_paths_are_reported_before_compiling() {
     let dir = temp_dir("bad-paths");

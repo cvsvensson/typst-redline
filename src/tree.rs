@@ -71,19 +71,22 @@ impl Tree {
         }
     }
 
-    /// Put the files at `paths` under `dest`, hard-linked where possible, as
-    /// real folders and files only.
-    pub fn copy(&self, paths: &[&str], dest: &Path) -> Result<(), String> {
+    /// Put the files at `paths` in the folder `sub` of `root`, hard-linked
+    /// where possible. A linked folder is put as a link to its target, which
+    /// [`real_parent`] keeps any write from going through.
+    pub fn copy(&self, paths: &[&str], root: &Path, sub: &str) -> Result<(), String> {
+        let to = |p: &str| match sub {
+            "" => real_parent(root, p),
+            sub => real_parent(root, &format!("{sub}/{p}")),
+        };
+        std::fs::create_dir_all(root).map_err(|e| format!("staging: {e}"))?;
         match self {
-            Tree::Dir(root) => std::fs::canonicalize(root).and_then(|real| {
+            Tree::Dir(dir) => std::fs::canonicalize(dir).and_then(|real| {
                 let mut outer = vec![real];
-                paths
-                    .iter()
-                    .try_for_each(|p| put(&root.join(p), &dest.join(p), &mut outer))
+                paths.iter().try_for_each(|p| put(&dir.join(p), &to(p)?, &mut outer))
             }),
             Tree::Git { .. } => self.cat(paths, |p, data| {
-                let to = dest.join(p);
-                std::fs::create_dir_all(to.parent().unwrap())?;
+                let to = to(p)?;
                 clear(&to)?;
                 std::fs::write(to, data)
             }),
@@ -200,20 +203,19 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Put the file or folder `from` at `to`, following links, so that `to`
-/// holds no link that a later write could go through. `outer` holds the
-/// folders being put, and a link back to one of them is left out, as it
+/// Put the file or folder `from` at `to`, following links: a folder as a
+/// link to it, or where no link can be made, as a copy. `outer` holds the
+/// folders being copied, and a link back to one of them is left out, as it
 /// would repeat it endlessly; so is a broken link.
 fn put(from: &Path, to: &Path, outer: &mut Vec<PathBuf>) -> std::io::Result<()> {
     let Ok(real) = std::fs::canonicalize(from) else {
         return Ok(());
     };
     if !real.is_dir() {
-        std::fs::create_dir_all(to.parent().unwrap())?;
         clear(to)?;
         return std::fs::hard_link(&real, to).or_else(|_| std::fs::copy(&real, to).map(drop));
     }
-    if outer.iter().any(|o| o.starts_with(&real)) {
+    if outer.iter().any(|o| o.starts_with(&real)) || link(&real, to).is_ok() {
         return Ok(());
     }
     outer.push(real);
@@ -226,6 +228,49 @@ fn put(from: &Path, to: &Path, outer: &mut Vec<PathBuf>) -> std::io::Result<()> 
     }
     outer.pop();
     Ok(())
+}
+
+/// `root` joined with the root-relative `path`, after making each folder on
+/// the way a real folder, so that a write there goes through no link. A
+/// linked folder on the way is replaced by a folder of links to its entries.
+pub fn real_parent(root: &Path, path: &str) -> std::io::Result<PathBuf> {
+    let mut dir = root.to_path_buf();
+    let mut parts: Vec<&str> = path.split('/').collect();
+    parts.pop();
+    for part in parts {
+        dir.push(part);
+        match std::fs::symlink_metadata(&dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(&dir)?,
+            Ok(m) if m.is_symlink() => {
+                let target = std::fs::canonicalize(&dir).ok();
+                std::fs::remove_file(&dir).or_else(|_| std::fs::remove_dir(&dir))?;
+                std::fs::create_dir(&dir)?;
+                for e in target.iter().flat_map(std::fs::read_dir).flatten() {
+                    let e = e?;
+                    let (from, name) = (e.path(), e.file_name());
+                    if !VCS_ENTRIES.contains(&name.to_string_lossy().as_ref()) {
+                        link(&from, &dir.join(name))?;
+                    }
+                }
+            }
+            Ok(_) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(root.join(path))
+}
+
+#[cfg(unix)]
+fn link(target: &Path, at: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, at)
+}
+
+#[cfg(windows)]
+fn link(target: &Path, at: &Path) -> std::io::Result<()> {
+    match target.is_dir() {
+        true => std::os::windows::fs::symlink_dir(target, at),
+        false => std::os::windows::fs::symlink_file(target, at),
+    }
 }
 
 /// Remove the file at `path`, if any, so that what is written there next is
