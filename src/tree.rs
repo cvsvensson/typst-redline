@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 
+use typst_redline::plain_path;
+
 /// The files of one version of a project, addressed by root-relative paths
 /// with `/` separators.
 pub enum Tree {
@@ -57,6 +59,9 @@ impl Tree {
     }
 
     pub fn read(&self, path: &str) -> Option<Vec<u8>> {
+        if !plain_path(path) {
+            return None;
+        }
         match self {
             Tree::Dir(root) => std::fs::read(root.join(path)).ok(),
             Tree::Git { repo, prefix, rev } => {

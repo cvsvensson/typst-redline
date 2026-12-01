@@ -10,6 +10,7 @@ mod syntax;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
+use std::path::{Component, Path};
 
 use typst_syntax::ast::AstNode;
 use typst_syntax::{SyntaxKind, SyntaxNode, ast, parse};
@@ -801,6 +802,18 @@ fn yaml_field(entry: &str, name: &str) -> Option<Vec<String>> {
     Some(values)
 }
 
+/// Whether a root-relative path stays inside the root: each of its parts,
+/// split at `/`, is one plain file name on this system. On Windows that
+/// excludes drive prefixes, `\` and `:`, and names ending in `.` or a space,
+/// which Windows trims.
+pub fn plain_path(path: &str) -> bool {
+    path.split('/').all(|part| {
+        let mut parts = Path::new(part).components();
+        matches!((parts.next(), parts.next()), (Some(Component::Normal(n)), None) if n == part)
+            && !(cfg!(windows) && (part.contains(':') || part.ends_with(['.', ' '])))
+    })
+}
+
 /// A path relative to the file `from`, or to the root if it starts with
 /// `/`, as a normalized root-relative path; `None` if it leaves the root.
 fn resolve(from: &str, target: &str) -> Option<String> {
@@ -817,7 +830,7 @@ fn resolve(from: &str, target: &str) -> Option<String> {
             c => parts.push(c),
         }
     }
-    Some(parts.join("/"))
+    Some(parts.join("/")).filter(|p| plain_path(p))
 }
 
 /// The old file each new file is compared with: the entries with each
@@ -931,4 +944,18 @@ pub fn preamble_takes_moves(src: &str) -> bool {
         }
     });
     ["redline-ins", "redline-del"].iter().all(|f| takes.contains(*f))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve;
+
+    #[test]
+    fn paths_that_leave_the_root_do_not_resolve() {
+        assert_eq!(resolve("doc/main.typ", "../a.typ").as_deref(), Some("a.typ"));
+        assert_eq!(resolve("doc/main.typ", "../../a.typ"), None);
+        for target in ["C:/a.typ", r"a\..\..\b.typ"] {
+            assert_eq!(resolve("main.typ", target).is_none(), cfg!(windows), "{target}");
+        }
+    }
 }
