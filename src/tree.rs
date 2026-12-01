@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 
+use typst_redline::plain_path;
+
 /// The files of one version of a project, addressed by root-relative paths
 /// with `/` separators.
 pub enum Tree {
@@ -57,6 +59,9 @@ impl Tree {
     }
 
     pub fn read(&self, path: &str) -> Option<Vec<u8>> {
+        if !plain_path(path) {
+            return None;
+        }
         match self {
             Tree::Dir(root) => std::fs::read(root.join(path)).ok(),
             Tree::Git { repo, prefix, rev } => {
@@ -66,19 +71,22 @@ impl Tree {
         }
     }
 
-    /// Put the files at `paths` under `dest`, hard-linked where possible.
+    /// Put the files at `paths` under `dest`, hard-linked where possible, as
+    /// real folders and files only.
     pub fn copy(&self, paths: &[&str], dest: &Path) -> Result<(), String> {
-        let target = |p: &str| {
-            let to = dest.join(p);
-            std::fs::create_dir_all(to.parent().unwrap())?;
-            Ok::<_, std::io::Error>(to)
-        };
         match self {
-            Tree::Dir(root) => paths.iter().try_for_each(|p| {
-                let (from, to) = (root.join(p), target(p)?);
-                std::fs::hard_link(&from, &to).or_else(|_| std::fs::copy(&from, &to).map(drop))
+            Tree::Dir(root) => std::fs::canonicalize(root).and_then(|real| {
+                let mut outer = vec![real];
+                paths
+                    .iter()
+                    .try_for_each(|p| put(&root.join(p), &dest.join(p), &mut outer))
             }),
-            Tree::Git { .. } => self.cat(paths, |p, data| std::fs::write(target(p)?, data)),
+            Tree::Git { .. } => self.cat(paths, |p, data| {
+                let to = dest.join(p);
+                std::fs::create_dir_all(to.parent().unwrap())?;
+                clear(&to)?;
+                std::fs::write(to, data)
+            }),
         }
         .map_err(|e| format!("staging: {e}"))
     }
@@ -151,18 +159,25 @@ fn read_batch_entry(out: &mut impl BufRead) -> std::io::Result<Option<Vec<u8>>> 
     Ok(Some(data))
 }
 
-/// Paths under `prefix` listed by a git command, relative to `prefix`.
+/// Paths under `prefix` listed by a git command, relative to `prefix`; an
+/// error for a path that is not a plain path on this system.
 fn ls(repo: &Path, prefix: &str, args: &[&str]) -> Result<Vec<String>, String> {
     let mut cmd = git(repo);
     cmd.args(args)
         .arg("--")
         .arg(if prefix.is_empty() { "." } else { prefix });
-    Ok(output(&mut cmd)?
+    output(&mut cmd)?
         .split(|&b| b == 0)
         .filter_map(|p| String::from_utf8(p.to_vec()).ok())
         .filter_map(|p| p.strip_prefix(prefix).map(str::to_string))
         .filter(|p| !p.is_empty())
-        .collect())
+        .map(|p| match plain_path(&p) {
+            true => Ok(p),
+            false => Err(format!(
+                "git: cannot use {prefix}{p}, which is not a plain file path on this system"
+            )),
+        })
+        .collect()
 }
 
 /// Version control metadata of a working tree, never part of a version.
@@ -183,6 +198,43 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Put the file or folder `from` at `to`, following links, so that `to`
+/// holds no link that a later write could go through. `outer` holds the
+/// folders being put, and a link back to one of them is left out, as it
+/// would repeat it endlessly; so is a broken link.
+fn put(from: &Path, to: &Path, outer: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    let Ok(real) = std::fs::canonicalize(from) else {
+        return Ok(());
+    };
+    if !real.is_dir() {
+        std::fs::create_dir_all(to.parent().unwrap())?;
+        clear(to)?;
+        return std::fs::hard_link(&real, to).or_else(|_| std::fs::copy(&real, to).map(drop));
+    }
+    if outer.iter().any(|o| o.starts_with(&real)) {
+        return Ok(());
+    }
+    outer.push(real);
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let name = e?.file_name();
+        if !VCS_ENTRIES.contains(&name.to_string_lossy().as_ref()) {
+            put(&from.join(&name), &to.join(&name), outer)?;
+        }
+    }
+    outer.pop();
+    Ok(())
+}
+
+/// Remove the file at `path`, if any, so that what is written there next is
+/// a new file and not one hard-linked to a source.
+pub fn clear(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 pub fn git(dir: &Path) -> Command {

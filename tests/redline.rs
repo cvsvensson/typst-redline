@@ -2308,6 +2308,11 @@ fn cli(dir: &Path, args: &[&str]) -> Output {
     bin().current_dir(dir).args(args).output().unwrap()
 }
 
+/// Remove the folder of the run whose project `--keep-typ` kept at `kept`.
+fn remove_kept(kept: &Path) {
+    std::fs::remove_dir_all(kept.parent().unwrap()).unwrap();
+}
+
 /// The generated entry file of a successful run with `--keep-typ`.
 fn marked(dir: &Path, args: &[&str], entry: &str) -> String {
     let out = cli(dir, &[args, &["--keep-typ"]].concat());
@@ -2315,7 +2320,7 @@ fn marked(dir: &Path, args: &[&str], entry: &str) -> String {
     assert!(out.status.success(), "{stderr}");
     let kept = stderr.lines().find_map(|l| l.strip_prefix("kept ")).unwrap();
     let src = std::fs::read_to_string(Path::new(kept).join(entry)).unwrap();
-    std::fs::remove_dir_all(kept).unwrap();
+    remove_kept(Path::new(kept));
     without_ids(&src)
 }
 
@@ -2382,9 +2387,45 @@ fn files_read_through_a_computed_path_are_marked_or_listed() {
     let kept = Path::new(stderr.lines().find_map(|l| l.strip_prefix("kept ")).unwrap()).to_path_buf();
     let read = |p: &str| without_ids(&std::fs::read_to_string(kept.join(p)).unwrap());
     let (intro, entry) = (read("intro.typ"), read("main.typ"));
-    std::fs::remove_dir_all(&kept).unwrap();
+    remove_kept(&kept);
     assert!(intro.contains("#redline-ins()[new]"), "{intro}");
     assert!(entry.contains("files: (\"intro.json\",)"), "{entry}");
+}
+
+/// `git <args>` with `input` on stdin.
+fn git_in(dir: &Path, args: &[&str], input: &str) -> String {
+    use std::io::Write;
+    let mut child = Command::new("git")
+        .current_dir(dir)
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "git {args:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+#[test]
+fn git_files_whose_path_leaves_the_folder_are_refused() {
+    if !typst_available() {
+        return;
+    }
+    let dir = repo("tree-entry", &["alpha"]);
+    let blob = git_in(&dir, &["hash-object", "-w", "--stdin"], &doc("beta"));
+    let tree = |entries: &str| git_in(&dir, &["mktree"], entries);
+    let inner = tree(&format!("100644 blob {blob}\tx.typ\n"));
+    let sub = tree(&format!("100644 blob {blob}\tmain.typ\n040000 tree {inner}\t..\n"));
+    let root = tree(&format!("040000 tree {sub}\tdoc\n"));
+    let rev = git_in(&dir, &["commit-tree", &root, "-m", "m"], "");
+    let out = cli(&dir, &["doc/main.typ", "--since", &rev]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.code() == Some(1) && stderr.contains("doc/../x.typ"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -2725,7 +2766,7 @@ fn replaced_image_shows_old_and_new_at_its_figure() {
     assert!(out.status.success(), "{stderr}");
     let kept = Path::new(stderr.lines().find_map(|l| l.strip_prefix("kept ")).unwrap());
     let widths = query(kept, "<probe>");
-    std::fs::remove_dir_all(kept).unwrap();
+    remove_kept(kept);
     // The old image, then the new one, twice as wide.
     let pts: Vec<f64> = widths
         .split(|c: char| !c.is_ascii_digit() && c != '.')
@@ -2755,6 +2796,61 @@ fn only_the_pdf_is_written_next_to_the_sources() {
         .collect();
     files.sort();
     assert_eq!(files, ["new.redline.pdf", "new.typ", "old.typ"]);
+}
+
+#[test]
+fn a_link_at_the_output_is_replaced_not_written_through() {
+    if !typst_available() {
+        return;
+    }
+    let dir = temp_dir("output-link");
+    std::fs::write(dir.join("old.typ"), doc("alpha")).unwrap();
+    std::fs::write(dir.join("new.typ"), doc("beta")).unwrap();
+    std::fs::write(dir.join("other.txt"), "other").unwrap();
+    std::fs::hard_link(dir.join("other.txt"), dir.join("new.redline.pdf")).unwrap();
+    let out = cli(&dir, &["old.typ", "new.typ"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(dir.join("other.txt")).unwrap(), "other");
+    assert!(std::fs::read(dir.join("new.redline.pdf")).unwrap().starts_with(b"%PDF"));
+}
+
+#[test]
+fn sources_named_like_the_tools_own_files_are_left_as_they_are() {
+    if !typst_available() {
+        return;
+    }
+    let dir = temp_dir("own-names");
+    std::fs::write(dir.join("old.typ"), doc("alpha")).unwrap();
+    std::fs::write(dir.join("new.typ"), doc("beta")).unwrap();
+    std::fs::write(dir.join(".redline-deps"), "mine").unwrap();
+    let out = cli(&dir, &["old.typ", "new.typ"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(dir.join(".redline-deps")).unwrap(), "mine");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_is_staged_as_a_copy() {
+    if !typst_available() {
+        return;
+    }
+    let dir = temp_dir("linked-folder");
+    for side in ["o", "n", "ext"] {
+        std::fs::create_dir(dir.join(side)).unwrap();
+    }
+    for side in ["o", "n"] {
+        std::fs::write(dir.join(side).join("main.typ"), "#include \"sub/ch.typ\"\n").unwrap();
+    }
+    std::fs::create_dir(dir.join("o/sub")).unwrap();
+    std::fs::write(dir.join("o/sub/ch.typ"), "Old chapter.\n").unwrap();
+    std::fs::write(dir.join("ext/ch.typ"), "New chapter.\n").unwrap();
+    std::os::unix::fs::symlink(dir.join("ext"), dir.join("n/sub")).unwrap();
+    let out = cli(&dir, &["o/main.typ", "n/main.typ"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("ext/ch.typ")).unwrap(),
+        "New chapter.\n"
+    );
 }
 
 #[test]
@@ -2848,7 +2944,7 @@ fn labels_name_the_versions_on_the_summary() {
     let src = std::fs::read_to_string(kept.join("new.typ")).unwrap();
     std::fs::write(kept.join("main.typ"), format!("{show}\n{src}")).unwrap();
     let shown = query(kept, "<probe>");
-    std::fs::remove_dir_all(kept).unwrap();
+    remove_kept(kept);
     assert!(shown.contains("Sent") && shown.contains("Draft"), "{shown}");
 }
 
@@ -3840,7 +3936,7 @@ fn each_commit_side_by_side_colours_both_sides_by_commit() {
     let kept = Path::new(stderr.lines().find_map(|l| l.strip_prefix("kept ")).unwrap());
     let read = |p: &str| without_ids(&std::fs::read_to_string(kept.join(p)).unwrap());
     let (old, new) = (read(".redline-old-side/main.typ"), read("main.typ"));
-    std::fs::remove_dir_all(kept).unwrap();
+    remove_kept(kept);
     // beta replaced alpha, gamma replaced beta.
     assert!(old.contains("step: 1)[alpha"), "{old}");
     assert!(new.contains("step: 2)[gamma"), "{new}");

@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Inside a changed formula, only the changed parts are marked: deleted ones crossed out in red, new ones in blue. Whole lines added to or removed from an aligned formula are marked as lines. A formula that changed for the most part, or whose lines were joined or split, is still shown whole. `--math-markup whole` shows every changed formula whole.
+- An include or read whose path is not a plain path on this system, such as one with a drive letter on Windows, is treated as outside the root. A git file whose path cannot be a file inside the project stops the run with an error naming it.
+- Each run stages its files in a new directory of its own, so `--keep-typ` prints a path in a folder made for that run.
+- The PDF is written to a new file and renamed over the output, so an output that cannot be written is left as it was.
 
 ## 0.1.0
 

@@ -6,7 +6,7 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 
-use tree::{Tree, git, output};
+use tree::{Tree, clear, git, output};
 use typst_redline::{
     Anchor, Change, ChangeKind, Commit, History, Moves, OLD_DIR, Options, PREAMBLE, PREAMBLE_PATH, Placed, PlacedKind,
     Redline, Side, Version, composite, preamble_takes_moves, project_files, redline,
@@ -780,7 +780,7 @@ fn run(a: Args, reviewed: Option<&str>, reads: Option<Vec<String>>) -> Result<Pa
             p.display()
         ));
     }
-    let mut staging = Staging::new(a.keep);
+    let mut staging = Staging::new(a.keep)?;
     let dir = &staging.dir;
     let staged = stage(dir, &old, &new, &result)?;
     write(dir, &[(PREAMBLE_PATH.into(), preamble.clone())])?;
@@ -1033,6 +1033,9 @@ fn step_ends(a: &Args, log: Option<&Log>, old: &Spec, new: &Spec) -> Result<Step
 /// reads if `deps`.
 fn compile(a: &Args, root: &Path, inputs: &[&str], entry: &str, pdf: &Path, deps: bool) -> Result<Output, String> {
     let (entry, deps) = (root.join(entry), deps_args(deps, root));
+    for out in [pdf, &root.join(DEPS)] {
+        clear(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    }
     let mut args: Vec<&dyn AsRef<OsStr>> = inputs.iter().map(|i| i as &dyn AsRef<OsStr>).collect();
     args.extend([&entry as &dyn AsRef<OsStr>, &pdf]);
     args.extend(deps.iter().map(|d| d as &dyn AsRef<OsStr>));
@@ -1069,12 +1072,27 @@ fn deliver(a: &Args, dir: &Path, entry: &str, tmp: &Path, pdf: PathBuf) -> Resul
     {
         eprintln!("warning: the PDF has all pages, because --only-changes could not leave out the others: {e}");
     }
-    let written = std::fs::copy(tmp, &pdf);
+    // A new file renamed over the output replaces a link there instead of
+    // writing where it points.
+    let name = pdf.file_name().unwrap().to_string_lossy();
+    let written = create_new(pdf.parent().unwrap(), &format!(".{name}."), |p| {
+        std::fs::File::create_new(p)
+    })
+    .and_then(|(part, mut file)| {
+        let copied = std::fs::File::open(tmp).and_then(|mut from| std::io::copy(&mut from, &mut file));
+        drop(file);
+        let renamed = copied.and_then(|_| std::fs::rename(&part, &pdf));
+        if renamed.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        renamed
+    });
     let _ = std::fs::remove_file(tmp);
     written.map_err(|e| {
-        // ERROR_SHARING_VIOLATION: a PDF viewer on Windows holds the file open.
+        // A PDF viewer on Windows that holds the file open makes replacing
+        // it fail with ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION.
         let open = match e.raw_os_error() {
-            Some(32) if cfg!(windows) => "; close it in the program that has it open",
+            Some(5 | 32) if cfg!(windows) => "; if a program has it open, close it there",
             _ => "",
         };
         format!("cannot write {}: {e}{open}", pdf.display())
@@ -1688,17 +1706,25 @@ fn output_path(a: &Args, old: &Spec, new: &Spec) -> Result<PathBuf, String> {
     Ok(pdf)
 }
 
-/// The staging directory, removed on drop unless it is to be kept.
+/// The staging directory `dir`, in a new directory of its own that holds
+/// the other files of the run beside it; removed on drop unless it is to be
+/// kept.
 struct Staging {
     dir: PathBuf,
     keep: bool,
 }
 
 impl Staging {
-    fn new(keep: bool) -> Self {
-        let dir = std::env::temp_dir().join(format!("typst-redline-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        Staging { dir, keep }
+    fn new(keep: bool) -> Result<Self, String> {
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        let (run, ()) = create_new(&std::env::temp_dir(), "typst-redline-", |p| builder.create(p))
+            .map_err(|e| format!("cannot create a directory in {}: {e}", std::env::temp_dir().display()))?;
+        let dir = run.join("project");
+        std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        Ok(Staging { dir, keep })
     }
 }
 
@@ -1707,7 +1733,25 @@ impl Drop for Staging {
         if self.keep {
             eprintln!("kept {}", self.dir.display());
         } else {
-            let _ = std::fs::remove_dir_all(&self.dir);
+            let _ = std::fs::remove_dir_all(self.dir.parent().unwrap());
+        }
+    }
+}
+
+/// Create a new entry `<prefix><random>` in `dir` with `create`, which fails
+/// if the entry exists, so that it is never one made by someone else.
+fn create_new<T>(
+    dir: &Path,
+    prefix: &str,
+    mut create: impl FnMut(&Path) -> std::io::Result<T>,
+) -> std::io::Result<(PathBuf, T)> {
+    use std::hash::{BuildHasher, Hasher};
+    loop {
+        let n = std::collections::hash_map::RandomState::new().build_hasher().finish();
+        let path = dir.join(format!("{prefix}{n:016x}"));
+        match create(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            r => return r.map(|t| (path, t)),
         }
     }
 }
@@ -1718,9 +1762,8 @@ impl Drop for Staging {
 /// the result uses it. Deleted content is laid out in the new file, so a
 /// relative path in it resolves from the new file's folder: where that differs
 /// from the old file's, the old files are also put where such paths lead from
-/// there. Files the output writes are left out, so that writing them cannot
-/// change a source hard-linked into `dir`. Returns the paths staged only for
-/// that.
+/// there. Files the output writes are left out. Returns the paths staged only
+/// for that.
 fn stage(dir: &Path, old: &Spec, new: &Spec, result: &Redline) -> Result<Vec<String>, String> {
     let mut have: HashSet<String> = result.files.iter().map(|(p, _)| p.clone()).collect();
     have.insert(PREAMBLE_PATH.into());
@@ -1799,8 +1842,10 @@ fn moved_folder(old: &str, new: &str) -> Option<(String, String)> {
 fn write(dir: &Path, files: &[(String, String)]) -> Result<(), String> {
     for (path, content) in files {
         let to = dir.join(path);
-        std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| format!("{}: {e}", to.display()))?;
-        std::fs::write(&to, content).map_err(|e| format!("{}: {e}", to.display()))?;
+        std::fs::create_dir_all(to.parent().unwrap())
+            .and_then(|_| clear(&to))
+            .and_then(|_| std::fs::write(&to, content))
+            .map_err(|e| format!("{}: {e}", to.display()))?;
     }
     Ok(())
 }
@@ -2014,7 +2059,7 @@ fn compose(
             .any(|l| !l.is_empty());
     let looks = |(root, entry, side, _): (&Path, &String, &str, &str), pages: usize| -> Vec<u64> {
         let (input, entry) = (format!("redline-side={side}"), root.join(entry));
-        let svg = |p: &str| dir.join(format!(".redline-{side}-{p}.svg"));
+        let svg = |p: &str| dir.with_file_name(format!("{side}-{p}.svg"));
         let drawn = typst(a, root, "compile", &[&"--input", &input, &entry, &svg("{p}")]);
         if !drawn.is_ok_and(|o| o.status.success()) {
             return vec![];
@@ -2491,7 +2536,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{balanced_cuts, pdf_pages, pick, reviewed_ref, user_style, without_export_args};
+    use super::{balanced_cuts, create_new, pdf_pages, pick, reviewed_ref, user_style, without_export_args};
     use std::ffi::OsString;
     use std::path::PathBuf;
 
@@ -2558,6 +2603,22 @@ mod tests {
         let picked = pick(&mut "\n".as_bytes(), &mut vec![], &dir.join("sub"), Some(&dir), false).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(picked.unwrap(), ["main.typ", "--since", before.as_str()]);
+    }
+
+    #[test]
+    fn a_new_entry_is_never_one_that_exists() {
+        let dir = std::env::temp_dir();
+        let mut tried = vec![];
+        let (path, ()) = create_new(&dir, "typst-redline-", |p| {
+            tried.push(p.to_path_buf());
+            match tried.len() {
+                1 => Err(std::io::ErrorKind::AlreadyExists.into()),
+                _ => Ok(()),
+            }
+        })
+        .unwrap();
+        assert_eq!(tried.len(), 2);
+        assert_eq!(path, tried[1]);
     }
 
     #[test]
