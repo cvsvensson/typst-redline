@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
-- Inside a changed formula, only the changed parts are marked: deleted ones crossed out in red, new ones in blue. Whole lines added to or removed from an aligned formula are marked as lines. A formula that changed for the most part, or whose lines were joined or split, is still shown whole. `--math-markup whole` shows every changed formula whole.
-- An include or read whose path is not a plain path on this system, such as one with a drive letter on Windows, is treated as outside the root. A git file whose path cannot be a file inside the project stops the run with an error naming it.
-- Each run stages its files in a new directory of its own, so `--keep-typ` prints a path in a folder made for that run.
-- The PDF is written to a new file and renamed over the output, so an output that cannot be written is left as it was.
+Security fixes for running the tool on documents and repositories from others.
+
+- Files are read and written only inside the project and the tool's own temporary folder. Before, a crafted git history, include path or link could make it overwrite files elsewhere.
+- Each run uses a new temporary folder that only its user can read, and the PDF is replaced rather than written through a link at the output.
+- A heading with an unbalanced bracket no longer breaks the summary page.
+- The summary page names the style files that were applied.
+- Release downloads have build attestations: `gh attestation verify <file> -R cvsvensson/typst-redline`.
 
 ## 0.1.0
 
@@ -14,6 +17,7 @@ First release. `typst-redline` makes a PDF of the new version of a Typst documen
 - Compares two files, or a file against a git revision, two revisions, or a branch since it left another (`--since`, `--to`, or latexdiff-vc's `-r`); `-L` names the versions in the PDF.
 - Deleted words are struck through and new words highlighted, also in headings, list items, captions and footnotes; a deleted list item stays in its list and a deleted line break shows as a struck ↵.
 - Changed formulas, figures, code blocks and drawings are shown whole, the old one in a dashed frame before the new one; deleted images and plots are crossed out, other deleted blocks tinted. A figure whose body changed keeps its caption once, with edits in it marked.
+- Inside a changed formula, only the changed parts are marked: deleted ones crossed out in red, new ones in blue. Whole lines added to or removed from an aligned formula are marked as lines. A formula that changed for the most part, or whose lines were joined or split, is still shown whole. `--math-markup whole` shows every changed formula whole.
 - Bars in the margin mark changed lines, and each change has a number next to them, in reading order.
 - Follows files the document includes or imports. A replaced image is marked at its figure; changed data files and bibliography entries are listed on the summary page.
 - Shows moved paragraphs, list items and sections once, with a note and the same number at both places (`--no-moves` turns this off).
