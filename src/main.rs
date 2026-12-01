@@ -780,7 +780,7 @@ fn run(a: Args, reviewed: Option<&str>, reads: Option<Vec<String>>) -> Result<Pa
             p.display()
         ));
     }
-    let mut staging = Staging::new(a.keep);
+    let mut staging = Staging::new(a.keep)?;
     let dir = &staging.dir;
     let staged = stage(dir, &old, &new, &result)?;
     write(dir, &[(PREAMBLE_PATH.into(), preamble.clone())])?;
@@ -1688,17 +1688,25 @@ fn output_path(a: &Args, old: &Spec, new: &Spec) -> Result<PathBuf, String> {
     Ok(pdf)
 }
 
-/// The staging directory, removed on drop unless it is to be kept.
+/// The staging directory `dir`, in a new directory of its own that holds
+/// the other files of the run beside it; removed on drop unless it is to be
+/// kept.
 struct Staging {
     dir: PathBuf,
     keep: bool,
 }
 
 impl Staging {
-    fn new(keep: bool) -> Self {
-        let dir = std::env::temp_dir().join(format!("typst-redline-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        Staging { dir, keep }
+    fn new(keep: bool) -> Result<Self, String> {
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        let (run, ()) = create_new(&std::env::temp_dir(), "typst-redline-", |p| builder.create(p))
+            .map_err(|e| format!("cannot create a directory in {}: {e}", std::env::temp_dir().display()))?;
+        let dir = run.join("project");
+        std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        Ok(Staging { dir, keep })
     }
 }
 
@@ -1707,7 +1715,25 @@ impl Drop for Staging {
         if self.keep {
             eprintln!("kept {}", self.dir.display());
         } else {
-            let _ = std::fs::remove_dir_all(&self.dir);
+            let _ = std::fs::remove_dir_all(self.dir.parent().unwrap());
+        }
+    }
+}
+
+/// Create a new entry `<prefix><random>` in `dir` with `create`, which fails
+/// if the entry exists, so that it is never one made by someone else.
+fn create_new<T>(
+    dir: &Path,
+    prefix: &str,
+    mut create: impl FnMut(&Path) -> std::io::Result<T>,
+) -> std::io::Result<(PathBuf, T)> {
+    use std::hash::{BuildHasher, Hasher};
+    loop {
+        let n = std::collections::hash_map::RandomState::new().build_hasher().finish();
+        let path = dir.join(format!("{prefix}{n:016x}"));
+        match create(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            r => return r.map(|t| (path, t)),
         }
     }
 }
@@ -2491,7 +2517,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{balanced_cuts, pdf_pages, pick, reviewed_ref, user_style, without_export_args};
+    use super::{balanced_cuts, create_new, pdf_pages, pick, reviewed_ref, user_style, without_export_args};
     use std::ffi::OsString;
     use std::path::PathBuf;
 
@@ -2558,6 +2584,22 @@ mod tests {
         let picked = pick(&mut "\n".as_bytes(), &mut vec![], &dir.join("sub"), Some(&dir), false).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(picked.unwrap(), ["main.typ", "--since", before.as_str()]);
+    }
+
+    #[test]
+    fn a_new_entry_is_never_one_that_exists() {
+        let dir = std::env::temp_dir();
+        let mut tried = vec![];
+        let (path, ()) = create_new(&dir, "typst-redline-", |p| {
+            tried.push(p.to_path_buf());
+            match tried.len() {
+                1 => Err(std::io::ErrorKind::AlreadyExists.into()),
+                _ => Ok(()),
+            }
+        })
+        .unwrap();
+        assert_eq!(tried.len(), 2);
+        assert_eq!(path, tried[1]);
     }
 
     #[test]
