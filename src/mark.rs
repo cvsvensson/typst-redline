@@ -1240,17 +1240,15 @@ impl<'a> Writer<'a> {
                 (l.clone(), format!(" <{l}>"))
             }
         };
-        let title: String = b
-            .toks()
-            .iter()
-            .filter(|t| t.kind != TK::Comment)
-            .map(|t| t.text.as_str())
-            .collect();
+        let toks: Vec<Tok> = b.toks().into_iter().filter(|t| t.kind != TK::Comment).collect();
+        let start = toks.iter().position(|t| t.kind != TK::Space).unwrap_or(toks.len());
+        let end = toks.iter().rposition(|t| t.kind != TK::Space).map_or(start, |i| i + 1);
+        let title = self.content(&toks[start..end], ChangeKind::Ins);
         self.sections.push(Section {
             file: self.file.path.clone(),
             level: b.heading_level(),
             target: Some(target.clone()),
-            title: format!("[{}]", title.trim()),
+            title: format!("[{title}]"),
             deleted: false,
             new,
             moved: None,

@@ -4339,3 +4339,10 @@ fn frame_of_a_numbered_equation_holds_the_formula_only() {
         assert!(widest < 100.0, "{new}: {marked}");
     }
 }
+
+#[test]
+fn heading_with_an_unbalanced_bracket_is_listed_on_the_summary() {
+    if let Some(rows) = section_rows("unbalanced-heading", "= Intro [\nOne.\n", "= Intro [\nTwo.\n") {
+        assert!(rows.contains(r#"["Intro[","1change""#), "{rows}");
+    }
+}
