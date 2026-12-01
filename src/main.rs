@@ -1154,7 +1154,8 @@ fn user_style(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 /// The style files that apply to `new`, in the order they apply: the user's,
 /// then the nearest project file from the document's folder up to the root
 /// or the repository. Each with the name the summary gives it: the project
-/// file's path from the document's folder, the user's file's whole path.
+/// file's path from the document's folder, the user's file's path from the
+/// home folder or else its file name.
 fn style_files(a: &Args, new: &Spec) -> Vec<(PathBuf, String)> {
     let top = a.root.clone().or_else(|| repository(new));
     let top = top.and_then(|t| std::path::absolute(t).ok());
@@ -1169,7 +1170,19 @@ fn style_files(a: &Args, new: &Spec) -> Vec<(PathBuf, String)> {
             let last = top.as_deref().is_none_or(|t| !d.starts_with(t) || d == t);
             (f.is_file() || last).then(|| (f, format!("{}{PROJECT_STYLE}", "../".repeat(up))))
         });
-    let user = user_style(|v| std::env::var_os(v)).map(|f| (f.clone(), f.display().to_string()));
+    // The user's file by its path from the home folder, so that a shared PDF
+    // does not show the account name.
+    let user = user_style(|v| std::env::var_os(v)).map(|f| {
+        let home = std::env::home_dir().and_then(|h| Some(f.strip_prefix(h).ok()?.to_owned()));
+        let name = match home {
+            Some(below) => format!(
+                "~/{}",
+                below.iter().map(|c| c.to_string_lossy()).collect::<Vec<_>>().join("/")
+            ),
+            None => f.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        };
+        (f, name)
+    });
     [user, project]
         .into_iter()
         .flatten()
