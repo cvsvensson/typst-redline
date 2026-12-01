@@ -2794,6 +2794,22 @@ fn only_the_pdf_is_written_next_to_the_sources() {
 }
 
 #[test]
+fn a_link_at_the_output_is_replaced_not_written_through() {
+    if !typst_available() {
+        return;
+    }
+    let dir = temp_dir("output-link");
+    std::fs::write(dir.join("old.typ"), doc("alpha")).unwrap();
+    std::fs::write(dir.join("new.typ"), doc("beta")).unwrap();
+    std::fs::write(dir.join("other.txt"), "other").unwrap();
+    std::fs::hard_link(dir.join("other.txt"), dir.join("new.redline.pdf")).unwrap();
+    let out = cli(&dir, &["old.typ", "new.typ"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(dir.join("other.txt")).unwrap(), "other");
+    assert!(std::fs::read(dir.join("new.redline.pdf")).unwrap().starts_with(b"%PDF"));
+}
+
+#[test]
 fn bad_paths_are_reported_before_compiling() {
     let dir = temp_dir("bad-paths");
     std::fs::write(dir.join("old.typ"), doc("alpha")).unwrap();

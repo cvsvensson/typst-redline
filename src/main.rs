@@ -1069,12 +1069,27 @@ fn deliver(a: &Args, dir: &Path, entry: &str, tmp: &Path, pdf: PathBuf) -> Resul
     {
         eprintln!("warning: the PDF has all pages, because --only-changes could not leave out the others: {e}");
     }
-    let written = std::fs::copy(tmp, &pdf);
+    // A new file renamed over the output replaces a link there instead of
+    // writing where it points.
+    let name = pdf.file_name().unwrap().to_string_lossy();
+    let written = create_new(pdf.parent().unwrap(), &format!(".{name}."), |p| {
+        std::fs::File::create_new(p)
+    })
+    .and_then(|(part, mut file)| {
+        let copied = std::fs::File::open(tmp).and_then(|mut from| std::io::copy(&mut from, &mut file));
+        drop(file);
+        let renamed = copied.and_then(|_| std::fs::rename(&part, &pdf));
+        if renamed.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        renamed
+    });
     let _ = std::fs::remove_file(tmp);
     written.map_err(|e| {
-        // ERROR_SHARING_VIOLATION: a PDF viewer on Windows holds the file open.
+        // A PDF viewer on Windows that holds the file open makes replacing
+        // it fail with ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION.
         let open = match e.raw_os_error() {
-            Some(32) if cfg!(windows) => "; close it in the program that has it open",
+            Some(5 | 32) if cfg!(windows) => "; if a program has it open, close it there",
             _ => "",
         };
         format!("cannot write {}: {e}{open}", pdf.display())
