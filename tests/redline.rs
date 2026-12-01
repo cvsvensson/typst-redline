@@ -2308,6 +2308,11 @@ fn cli(dir: &Path, args: &[&str]) -> Output {
     bin().current_dir(dir).args(args).output().unwrap()
 }
 
+/// Remove the folder of the run whose project `--keep-typ` kept at `kept`.
+fn remove_kept(kept: &Path) {
+    std::fs::remove_dir_all(kept.parent().unwrap()).unwrap();
+}
+
 /// The generated entry file of a successful run with `--keep-typ`.
 fn marked(dir: &Path, args: &[&str], entry: &str) -> String {
     let out = cli(dir, &[args, &["--keep-typ"]].concat());
@@ -2315,7 +2320,7 @@ fn marked(dir: &Path, args: &[&str], entry: &str) -> String {
     assert!(out.status.success(), "{stderr}");
     let kept = stderr.lines().find_map(|l| l.strip_prefix("kept ")).unwrap();
     let src = std::fs::read_to_string(Path::new(kept).join(entry)).unwrap();
-    std::fs::remove_dir_all(kept).unwrap();
+    remove_kept(Path::new(kept));
     without_ids(&src)
 }
 
@@ -2382,7 +2387,7 @@ fn files_read_through_a_computed_path_are_marked_or_listed() {
     let kept = Path::new(stderr.lines().find_map(|l| l.strip_prefix("kept ")).unwrap()).to_path_buf();
     let read = |p: &str| without_ids(&std::fs::read_to_string(kept.join(p)).unwrap());
     let (intro, entry) = (read("intro.typ"), read("main.typ"));
-    std::fs::remove_dir_all(&kept).unwrap();
+    remove_kept(&kept);
     assert!(intro.contains("#redline-ins()[new]"), "{intro}");
     assert!(entry.contains("files: (\"intro.json\",)"), "{entry}");
 }
@@ -2761,7 +2766,7 @@ fn replaced_image_shows_old_and_new_at_its_figure() {
     assert!(out.status.success(), "{stderr}");
     let kept = Path::new(stderr.lines().find_map(|l| l.strip_prefix("kept ")).unwrap());
     let widths = query(kept, "<probe>");
-    std::fs::remove_dir_all(kept).unwrap();
+    remove_kept(kept);
     // The old image, then the new one, twice as wide.
     let pts: Vec<f64> = widths
         .split(|c: char| !c.is_ascii_digit() && c != '.')
@@ -2939,7 +2944,7 @@ fn labels_name_the_versions_on_the_summary() {
     let src = std::fs::read_to_string(kept.join("new.typ")).unwrap();
     std::fs::write(kept.join("main.typ"), format!("{show}\n{src}")).unwrap();
     let shown = query(kept, "<probe>");
-    std::fs::remove_dir_all(kept).unwrap();
+    remove_kept(kept);
     assert!(shown.contains("Sent") && shown.contains("Draft"), "{shown}");
 }
 
@@ -3931,7 +3936,7 @@ fn each_commit_side_by_side_colours_both_sides_by_commit() {
     let kept = Path::new(stderr.lines().find_map(|l| l.strip_prefix("kept ")).unwrap());
     let read = |p: &str| without_ids(&std::fs::read_to_string(kept.join(p)).unwrap());
     let (old, new) = (read(".redline-old-side/main.typ"), read("main.typ"));
-    std::fs::remove_dir_all(kept).unwrap();
+    remove_kept(kept);
     // beta replaced alpha, gamma replaced beta.
     assert!(old.contains("step: 1)[alpha"), "{old}");
     assert!(new.contains("step: 2)[gamma"), "{new}");
