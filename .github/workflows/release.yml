@@ -22,6 +22,10 @@ jobs:
           - { target: aarch64-apple-darwin, os: macos-latest }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     env:
       # Static CRT, so the Windows binary does not need the VC++ redistributable.
       RUSTFLAGS: ${{ contains(matrix.target, 'windows') && '-C target-feature=+crt-static' || '' }}
@@ -38,9 +42,12 @@ jobs:
           locked: true
           include: LICENSE,README.md
           checksum: sha256
-          # Uploading to the release happens in the release job, with the only write permission.
+          # Uploading to the release happens in the release job, the only one with contents: write.
           dry-run: true
           dry-run-intended: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.build.outputs.tar || steps.build.outputs.zip }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: typst-redline-${{ matrix.target }}
@@ -54,6 +61,10 @@ jobs:
   vsix:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     defaults:
       run:
         working-directory: vscode
@@ -80,10 +91,16 @@ jobs:
           package x86_64-apple-darwin darwin-x64
           package aarch64-apple-darwin darwin-arm64
           package x86_64-pc-windows-msvc win32-x64
+          for f in *.vsix; do sha256sum "$f" > "$f.sha256"; done
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: vscode/*.vsix
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: typst-redline-vsix
-          path: vscode/*.vsix
+          path: |
+            vscode/*.vsix
+            vscode/*.vsix.sha256
           if-no-files-found: error
 
   release:
