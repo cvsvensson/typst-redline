@@ -1,6 +1,6 @@
 [package]
 name = "typst-redline"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Shows what changed between two versions of a Typst document, as a PDF with the changes marked. Like latexdiff, for Typst."
 license = "MIT"
