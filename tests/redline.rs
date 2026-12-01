@@ -4198,6 +4198,25 @@ fn a_project_style_file_applies_from_a_folder_above_before_style() {
 }
 
 #[test]
+fn the_summary_names_the_style_files_applied() {
+    let dir = temp_dir("style-named");
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("sub/old.typ"), "Old words.").unwrap();
+    std::fs::write(dir.join("sub/new.typ"), "New words.").unwrap();
+    let summary = || {
+        let args = ["sub/old.typ", "sub/new.typ", "--root", ".", "-o", "out.pdf"];
+        let svg = ["--", "--format", "svg", "--pages", "2"];
+        let out = cli(&dir, &[&args[..], &svg[..]].concat());
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::read_to_string(dir.join("out.pdf")).unwrap()
+    };
+    let plain = summary();
+    // A file that changes nothing, so only the note can tell it applied.
+    std::fs::write(dir.join(".typst-redline.typ"), "(:)").unwrap();
+    assert_ne!(summary(), plain);
+}
+
+#[test]
 fn the_example_style_files_apply() {
     let dir = temp_dir("example-styles");
     std::fs::write(dir.join("old.typ"), "Old words.").unwrap();

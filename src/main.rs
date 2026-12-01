@@ -1153,21 +1153,27 @@ fn user_style(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 
 /// The style files that apply to `new`, in the order they apply: the user's,
 /// then the nearest project file from the document's folder up to the root
-/// or the repository.
-fn style_files(a: &Args, new: &Spec) -> Vec<PathBuf> {
+/// or the repository. Each with the name the summary gives it: the project
+/// file's path from the document's folder, the user's file's whole path.
+fn style_files(a: &Args, new: &Spec) -> Vec<(PathBuf, String)> {
     let top = a.root.clone().or_else(|| repository(new));
     let top = top.and_then(|t| std::path::absolute(t).ok());
     let start = std::path::absolute(&new.file).ok();
-    let project = start.iter().flat_map(|f| f.ancestors().skip(1)).find_map(|d| {
-        let f = d.join(PROJECT_STYLE);
-        // Without a root or repository, only the document's folder.
-        let last = top.as_deref().is_none_or(|t| !d.starts_with(t) || d == t);
-        (f.is_file() || last).then_some(f)
-    });
-    [user_style(|v| std::env::var_os(v)), project]
+    let project = start
+        .iter()
+        .flat_map(|f| f.ancestors().skip(1))
+        .enumerate()
+        .find_map(|(up, d)| {
+            let f = d.join(PROJECT_STYLE);
+            // Without a root or repository, only the document's folder.
+            let last = top.as_deref().is_none_or(|t| !d.starts_with(t) || d == t);
+            (f.is_file() || last).then(|| (f, format!("{}{PROJECT_STYLE}", "../".repeat(up))))
+        });
+    let user = user_style(|v| std::env::var_os(v)).map(|f| (f.clone(), f.display().to_string()));
+    [user, project]
         .into_iter()
         .flatten()
-        .filter(|f| f.is_file())
+        .filter(|(f, _)| f.is_file())
         .collect()
 }
 
@@ -1181,10 +1187,11 @@ fn style_error(e: &str) -> bool {
     STYLE_LABELS.iter().any(|p| e.starts_with(p))
 }
 
-/// The `--input` argument that passes the style `files`, the name of --type
+/// The `--input` arguments that pass the style `files`, the name of --type
 /// and the values of --style to the preamble, in the order they apply, each
-/// with a label that names where it came from.
-fn style_inputs(a: &Args, files: &[PathBuf]) -> Result<Vec<String>, String> {
+/// with a label that names where it came from, and the names of the files
+/// among them for the summary.
+fn style_inputs(a: &Args, files: &[(PathBuf, String)]) -> Result<Vec<String>, String> {
     let read = |f: &Path, label: String| {
         std::fs::read_to_string(f)
             .map(|code| (label, code))
@@ -1192,9 +1199,11 @@ fn style_inputs(a: &Args, files: &[PathBuf]) -> Result<Vec<String>, String> {
     };
     let [file, type_, graphics, style] = STYLE_LABELS;
     let mut parts = vec![];
-    for f in files {
+    let mut names: Vec<&str> = vec![];
+    for (f, name) in files {
         let label = format!("{file} {}", f.display());
         parts.push(read(f, label.clone()).map_err(|e| format!("{label}: {e}"))?);
+        names.push(name);
     }
     for (option, key, value) in [
         (type_, "type", &a.style_type),
@@ -1212,9 +1221,12 @@ fn style_inputs(a: &Args, files: &[PathBuf]) -> Result<Vec<String>, String> {
             Some((key, value)) if !key.is_empty() && key.chars().all(|c| c.is_ascii_lowercase() || c == '-') => {
                 (label, format!("({key}: {value})"))
             }
-            _ => read(Path::new(s), label).map_err(|e| {
-                format!("{style} {s}: {e}; give key=value, such as del=green, or a file that holds a dictionary")
-            })?,
+            _ => {
+                names.push(s);
+                read(Path::new(s), label).map_err(|e| {
+                    format!("{style} {s}: {e}; give key=value, such as del=green, or a file that holds a dictionary")
+                })?
+            }
         });
     }
     for (label, code) in &parts {
@@ -1230,7 +1242,13 @@ fn style_inputs(a: &Args, files: &[PathBuf]) -> Result<Vec<String>, String> {
         .iter()
         .map(|(label, code)| format!("({label:?}, {code}\n),"))
         .collect();
-    Ok(vec!["--input".into(), format!("redline-style=({parts})")])
+    let names: String = names.iter().map(|n| format!("{n:?},")).collect();
+    Ok(vec![
+        "--input".into(),
+        format!("redline-style=({parts})"),
+        "--input".into(),
+        format!("redline-style-files=({names})"),
+    ])
 }
 
 /// The errors of compiling a version as it is, if it fails: in place for a
