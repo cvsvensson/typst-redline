@@ -71,20 +71,22 @@ impl Tree {
         }
     }
 
-    /// Put the files at `paths` under `dest`, hard-linked where possible.
+    /// Put the files at `paths` under `dest`, hard-linked where possible, as
+    /// real folders and files only.
     pub fn copy(&self, paths: &[&str], dest: &Path) -> Result<(), String> {
-        let target = |p: &str| {
-            let to = dest.join(p);
-            std::fs::create_dir_all(to.parent().unwrap())?;
-            clear(&to)?;
-            Ok::<_, std::io::Error>(to)
-        };
         match self {
-            Tree::Dir(root) => paths.iter().try_for_each(|p| {
-                let (from, to) = (root.join(p), target(p)?);
-                std::fs::hard_link(&from, &to).or_else(|_| std::fs::copy(&from, &to).map(drop))
+            Tree::Dir(root) => std::fs::canonicalize(root).and_then(|real| {
+                let mut outer = vec![real];
+                paths
+                    .iter()
+                    .try_for_each(|p| put(&root.join(p), &dest.join(p), &mut outer))
             }),
-            Tree::Git { .. } => self.cat(paths, |p, data| std::fs::write(target(p)?, data)),
+            Tree::Git { .. } => self.cat(paths, |p, data| {
+                let to = dest.join(p);
+                std::fs::create_dir_all(to.parent().unwrap())?;
+                clear(&to)?;
+                std::fs::write(to, data)
+            }),
         }
         .map_err(|e| format!("staging: {e}"))
     }
@@ -195,6 +197,34 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) -> std::io::Result<()> {
             out.push(path);
         }
     }
+    Ok(())
+}
+
+/// Put the file or folder `from` at `to`, following links, so that `to`
+/// holds no link that a later write could go through. `outer` holds the
+/// folders being put, and a link back to one of them is left out, as it
+/// would repeat it endlessly; so is a broken link.
+fn put(from: &Path, to: &Path, outer: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    let Ok(real) = std::fs::canonicalize(from) else {
+        return Ok(());
+    };
+    if !real.is_dir() {
+        std::fs::create_dir_all(to.parent().unwrap())?;
+        clear(to)?;
+        return std::fs::hard_link(&real, to).or_else(|_| std::fs::copy(&real, to).map(drop));
+    }
+    if outer.iter().any(|o| o.starts_with(&real)) {
+        return Ok(());
+    }
+    outer.push(real);
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let name = e?.file_name();
+        if !VCS_ENTRIES.contains(&name.to_string_lossy().as_ref()) {
+            put(&from.join(&name), &to.join(&name), outer)?;
+        }
+    }
+    outer.pop();
     Ok(())
 }
 

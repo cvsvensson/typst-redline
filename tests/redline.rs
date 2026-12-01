@@ -2823,6 +2823,31 @@ fn sources_named_like_the_tools_own_files_are_left_as_they_are() {
     assert_eq!(std::fs::read_to_string(dir.join(".redline-deps")).unwrap(), "mine");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_is_staged_as_a_copy() {
+    if !typst_available() {
+        return;
+    }
+    let dir = temp_dir("linked-folder");
+    for side in ["o", "n", "ext"] {
+        std::fs::create_dir(dir.join(side)).unwrap();
+    }
+    for side in ["o", "n"] {
+        std::fs::write(dir.join(side).join("main.typ"), "#include \"sub/ch.typ\"\n").unwrap();
+    }
+    std::fs::create_dir(dir.join("o/sub")).unwrap();
+    std::fs::write(dir.join("o/sub/ch.typ"), "Old chapter.\n").unwrap();
+    std::fs::write(dir.join("ext/ch.typ"), "New chapter.\n").unwrap();
+    std::os::unix::fs::symlink(dir.join("ext"), dir.join("n/sub")).unwrap();
+    let out = cli(&dir, &["o/main.typ", "n/main.typ"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("ext/ch.typ")).unwrap(),
+        "New chapter.\n"
+    );
+}
+
 #[test]
 fn bad_paths_are_reported_before_compiling() {
     let dir = temp_dir("bad-paths");
