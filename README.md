@@ -19,7 +19,7 @@ Download the archive for your platform from the [Releases page](https://github.c
 Alternatively, install it with [Rust](https://rustup.rs):
 
 ```
-cargo install --git https://github.com/cvsvensson/typst-redline
+cargo install --locked --git https://github.com/cvsvensson/typst-redline
 ```
 
 Add `--tag v0.1.0` for a release, or run the command again with `--force` to update; `cargo uninstall typst-redline` removes it.
