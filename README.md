@@ -14,12 +14,12 @@ The [gallery](docs/gallery.md) shows every kind of mark, each with the files it 
 
 ### Command line
 
-Download the archive for your platform from the [Releases page](https://github.com/cvsvensson/typst-redline/releases), unpack it and put `typst-redline` in a folder on your `PATH`. `typst-redline --version` checks that it is found.
+Download the archive for your platform from the [Releases page](https://github.com/cvsvensson/typst-redline/releases), unpack it and put `typst-redline` in a folder on your `PATH`. `typst-redline --version` checks that it is found. Releases after v0.1.0 carry a build attestation: `gh attestation verify <file> -R cvsvensson/typst-redline`, with the [GitHub CLI](https://cli.github.com), checks that a downloaded archive or `.vsix` was built by this repository's release workflow.
 
 Alternatively, install it with [Rust](https://rustup.rs):
 
 ```
-cargo install --git https://github.com/cvsvensson/typst-redline
+cargo install --locked --git https://github.com/cvsvensson/typst-redline
 ```
 
 Add `--tag v0.1.0` for a release, or run the command again with `--force` to update; `cargo uninstall typst-redline` removes it.
