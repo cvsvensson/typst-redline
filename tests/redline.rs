@@ -2387,6 +2387,42 @@ fn files_read_through_a_computed_path_are_marked_or_listed() {
     assert!(entry.contains("files: (\"intro.json\",)"), "{entry}");
 }
 
+/// `git <args>` with `input` on stdin.
+fn git_in(dir: &Path, args: &[&str], input: &str) -> String {
+    use std::io::Write;
+    let mut child = Command::new("git")
+        .current_dir(dir)
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "git {args:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+#[test]
+fn git_files_whose_path_leaves_the_folder_are_refused() {
+    if !typst_available() {
+        return;
+    }
+    let dir = repo("tree-entry", &["alpha"]);
+    let blob = git_in(&dir, &["hash-object", "-w", "--stdin"], &doc("beta"));
+    let tree = |entries: &str| git_in(&dir, &["mktree"], entries);
+    let inner = tree(&format!("100644 blob {blob}\tx.typ\n"));
+    let sub = tree(&format!("100644 blob {blob}\tmain.typ\n040000 tree {inner}\t..\n"));
+    let root = tree(&format!("040000 tree {sub}\tdoc\n"));
+    let rev = git_in(&dir, &["commit-tree", &root, "-m", "m"], "");
+    let out = cli(&dir, &["doc/main.typ", "--since", &rev]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.code() == Some(1) && stderr.contains("doc/../x.typ"),
+        "{stderr}"
+    );
+}
+
 #[test]
 fn working_copy_is_compared_with_head_by_default() {
     if !typst_available() {

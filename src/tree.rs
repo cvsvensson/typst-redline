@@ -156,18 +156,25 @@ fn read_batch_entry(out: &mut impl BufRead) -> std::io::Result<Option<Vec<u8>>> 
     Ok(Some(data))
 }
 
-/// Paths under `prefix` listed by a git command, relative to `prefix`.
+/// Paths under `prefix` listed by a git command, relative to `prefix`; an
+/// error for a path that is not a plain path on this system.
 fn ls(repo: &Path, prefix: &str, args: &[&str]) -> Result<Vec<String>, String> {
     let mut cmd = git(repo);
     cmd.args(args)
         .arg("--")
         .arg(if prefix.is_empty() { "." } else { prefix });
-    Ok(output(&mut cmd)?
+    output(&mut cmd)?
         .split(|&b| b == 0)
         .filter_map(|p| String::from_utf8(p.to_vec()).ok())
         .filter_map(|p| p.strip_prefix(prefix).map(str::to_string))
         .filter(|p| !p.is_empty())
-        .collect())
+        .map(|p| match plain_path(&p) {
+            true => Ok(p),
+            false => Err(format!(
+                "git: cannot use {prefix}{p}, which is not a plain file path on this system"
+            )),
+        })
+        .collect()
 }
 
 /// Version control metadata of a working tree, never part of a version.
