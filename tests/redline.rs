@@ -2810,6 +2810,20 @@ fn a_link_at_the_output_is_replaced_not_written_through() {
 }
 
 #[test]
+fn sources_named_like_the_tools_own_files_are_left_as_they_are() {
+    if !typst_available() {
+        return;
+    }
+    let dir = temp_dir("own-names");
+    std::fs::write(dir.join("old.typ"), doc("alpha")).unwrap();
+    std::fs::write(dir.join("new.typ"), doc("beta")).unwrap();
+    std::fs::write(dir.join(".redline-deps"), "mine").unwrap();
+    let out = cli(&dir, &["old.typ", "new.typ"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(dir.join(".redline-deps")).unwrap(), "mine");
+}
+
+#[test]
 fn bad_paths_are_reported_before_compiling() {
     let dir = temp_dir("bad-paths");
     std::fs::write(dir.join("old.typ"), doc("alpha")).unwrap();

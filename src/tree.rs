@@ -76,6 +76,7 @@ impl Tree {
         let target = |p: &str| {
             let to = dest.join(p);
             std::fs::create_dir_all(to.parent().unwrap())?;
+            clear(&to)?;
             Ok::<_, std::io::Error>(to)
         };
         match self {
@@ -195,6 +196,15 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Remove the file at `path`, if any, so that what is written there next is
+/// a new file and not one hard-linked to a source.
+pub fn clear(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 pub fn git(dir: &Path) -> Command {
