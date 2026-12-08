@@ -282,6 +282,7 @@ pub fn redline(
     bib.files.retain(|f| !explained.contains(f));
     bib.unchecked = unknown && reads_computed_paths(&new_files);
     let mut checked = literal_reads(&new_files);
+    checked.extend(bib_paths(&new_files));
     checked.extend(new_files.iter().map(|(p, _)| p.clone()));
     checked.extend(reads.iter().cloned());
     let pinned = pin_reads(&mut old_files, old, new, &new_files);
@@ -610,7 +611,8 @@ fn literal_reads(files: &[(String, String)]) -> BTreeSet<String> {
 }
 
 /// The files that differ between the versions, among those that both
-/// versions read by a literal path and `reads`, leaving out the marked files.
+/// versions read by a literal path or name as bibliography files and
+/// `reads`, leaving out the marked files.
 /// A call that only one version makes is a change of the text and marked
 /// there.
 fn changed_reads(
@@ -621,6 +623,8 @@ fn changed_reads(
     reads: &[String],
 ) -> Vec<String> {
     let mut paths = &literal_reads(old_files) & &literal_reads(new_files);
+    let old_bibs = bib_paths(old_files);
+    paths.extend(bib_paths(new_files).into_iter().filter(|p| old_bibs.contains(p)));
     paths.extend(reads.iter().cloned());
     paths
         .into_iter()

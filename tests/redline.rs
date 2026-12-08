@@ -2161,6 +2161,38 @@ fn bibliography_file_is_not_listed_when_its_changed_entries_are() {
     assert!(r.bib.files.is_empty(), "{:?}", r.bib.files);
 }
 
+/// Without the files the document read, a bibliography file is still
+/// compared, and listed where a change is in no cited entry.
+#[test]
+fn bibliography_file_with_a_changed_uncited_entry_is_listed() {
+    let read = |year: &'static str| {
+        move |p: &str| match p {
+            "main.typ" => Some(b"See @a.\n\n#bibliography(\"refs.bib\", full: true)\n".to_vec()),
+            "refs.bib" => Some(
+                format!("@book{{a, title={{A}}, year={{2000}}}}\n@book{{b, title={{B}}, year={{{year}}}}}\n")
+                    .into_bytes(),
+            ),
+            _ => None,
+        }
+    };
+    let (read_old, read_new) = (read("2001"), read("2002"));
+    let v = |read| Version {
+        label: "v".into(),
+        entry: "main.typ".into(),
+        read,
+    };
+    let r = redline(
+        &v(&read_old),
+        &v(&read_new),
+        FULL,
+        &History::default(),
+        Moves::Find,
+        None,
+    );
+    assert_eq!(r.bib.files, ["refs.bib"]);
+    assert!(r.checked.contains(&"refs.bib".to_string()));
+}
+
 #[test]
 fn replaced_word_counts_as_one_change() {
     let r = redline_of("Some old text.\n", "Some new text.\n");
