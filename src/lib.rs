@@ -260,7 +260,8 @@ impl ChangeKind {
 /// marked in every file the entry includes or imports, and a summary page
 /// in the entry. `reads` are the files the new document read when it was
 /// compiled, if known: the changed ones are listed, or marked if they are
-/// Typst files that a computed path includes or imports.
+/// Typst files that a computed path includes or imports. With
+/// `history.swapped`, the new document is `old`.
 pub fn redline(
     old: &Version,
     new: &Version,
@@ -270,7 +271,7 @@ pub fn redline(
     reads: Option<&[String]>,
 ) -> Redline {
     let mut warnings = vec![];
-    let modules = modules(new, reads);
+    let modules = modules(if history.swapped { old } else { new }, reads);
     let modules = reads.map(|_| modules.as_slice());
     let mut old_files = project(old, &mut warnings, modules);
     let new_files = project(new, &mut warnings, modules);
@@ -323,13 +324,16 @@ pub fn project_files(v: &Version, reads: Option<&[String]>) -> Vec<String> {
     paths
 }
 
-/// The Typst files among `reads` that no call reads by a literal path: those
-/// a computed path may include or import.
-fn modules(new: &Version, reads: Option<&[String]>) -> Vec<String> {
+/// The Typst files among `reads`, the files the document `v` read, that it
+/// does not reach by a literal path: those a computed path may include or
+/// import.
+fn modules(v: &Version, reads: Option<&[String]>) -> Vec<String> {
     let Some(reads) = reads.filter(|r| !r.is_empty()) else {
         return vec![];
     };
-    let literal = literal_reads(&project(new, &mut vec![], None));
+    let files = project(v, &mut vec![], None);
+    let mut literal = literal_reads(&files);
+    literal.extend(files.into_iter().map(|(p, _)| p));
     reads
         .iter()
         .filter(|p| p.ends_with(".typ") && !literal.contains(*p))

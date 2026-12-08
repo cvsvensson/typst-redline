@@ -2370,8 +2370,16 @@ fn files_read_through_a_computed_path_are_marked_or_listed() {
         return;
     }
     let dir = temp_dir("computed-path");
-    let main = "#let chapter = \"intro\"\n#let data = json(chapter + \".json\")\n#include chapter + \".typ\"\n\nValue: #data.v\n";
-    for (side, word) in [("o", "old"), ("n", "new")] {
+    // The old version includes the chapter by a literal path.
+    let main = |include: &str| {
+        format!(
+            "#let chapter = \"intro\"\n#let data = json(chapter + \".json\")\n#include {include}\n\nValue: #data.v\n"
+        )
+    };
+    for (side, word, main) in [
+        ("o", "old", main("\"intro.typ\"")),
+        ("n", "new", main("chapter + \".typ\"")),
+    ] {
         std::fs::create_dir(dir.join(side)).unwrap();
         std::fs::write(dir.join(side).join("main.typ"), main).unwrap();
         std::fs::write(dir.join(side).join("intro.typ"), format!("The {word} chapter.\n")).unwrap();
@@ -3347,6 +3355,52 @@ fn side_by_side_shows_the_pages_of_a_changed_page_call() {
         std::fs::write(dir.join(format!("{side}.typ")), src).unwrap();
     }
     assert_eq!(shown_pairs(&dir), ["(2,), new: (2,)"]);
+}
+
+/// `old.typ` and `new.typ` in a new folder, each with `body`, a computed
+/// import, and a bibliography, which makes the proof be compiled again with
+/// the files the first compile read.
+fn computed_import_project(name: &str, old: &str, new: &str) -> TempDir {
+    let dir = temp_dir(name);
+    std::fs::write(dir.join("t.typ"), "#let f = 1\n").unwrap();
+    std::fs::write(
+        dir.join("refs.bib"),
+        "@article{k, title={T}, author={A, B}, journal={J}, year={2020}}\n",
+    )
+    .unwrap();
+    for (file, body) in [("old.typ", old), ("new.typ", new)] {
+        let src = format!("#import \"t.typ\"\n#import t: f\nOne @k.\n\n{body}\n\n#bibliography(\"refs.bib\")\n");
+        std::fs::write(dir.join(file), src).unwrap();
+    }
+    dir
+}
+
+/// The other version's entry, next to the document, is not a module of it.
+#[test]
+fn side_by_side_lists_no_change_for_entries_with_different_names() {
+    if !typst_available() || typst_before_0_14() {
+        return;
+    }
+    let dir = computed_import_project("side-by-side-entry-names", "Old two.", "New two.");
+    let src = marked(
+        &dir,
+        &["old.typ", "new.typ", "-o", "out.pdf", "--layout", "side-by-side"],
+        ".redline-side-by-side.typ",
+    );
+    assert!(!src.contains("(file: "), "{src}");
+}
+
+/// A file that only the new version includes is new to the document, also
+/// where the old version's folder holds it.
+#[test]
+fn file_included_only_by_the_new_version_is_marked() {
+    if !typst_available() || typst_before_0_14() {
+        return;
+    }
+    let dir = computed_import_project("included-only-new", "", "#include \"appendix.typ\"");
+    std::fs::write(dir.join("appendix.typ"), "Appendix text.\n").unwrap();
+    let src = marked(&dir, &["old.typ", "new.typ", "-o", "out.pdf"], "appendix.typ");
+    assert!(src.contains("redline-ins"), "{src}");
 }
 
 #[test]
