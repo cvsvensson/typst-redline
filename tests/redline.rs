@@ -2396,6 +2396,29 @@ fn assert_compared(src: &str, old: &str, new: &str) {
     assert!(src.contains(&format!("#redline-ins()[{new}")), "{src}");
 }
 
+/// The file that names the bibliography moved to another folder, so the
+/// bibliography file has a new path, and an entry the document shows changed.
+#[test]
+fn moved_bibliography_file_with_a_changed_uncited_entry_is_listed() {
+    if !typst_available() || typst_before_0_14() {
+        return;
+    }
+    let dir = temp_dir("moved-bib");
+    for (side, folder, year) in [("o", "a", 2001), ("n", "b", 2002)] {
+        let sub = dir.join(side).join(folder);
+        std::fs::create_dir_all(&sub).unwrap();
+        let main = format!("See @a.\n\n#include \"{folder}/x.typ\"\n");
+        std::fs::write(dir.join(side).join("main.typ"), main).unwrap();
+        std::fs::write(sub.join("x.typ"), "#bibliography(\"refs.bib\", full: true)\n").unwrap();
+        let bib = format!(
+            "@book{{a, title={{A}}, author={{X, Y}}, year={{2000}}}}\n@book{{b, title={{B}}, author={{Z, W}}, year={{{year}}}}}\n"
+        );
+        std::fs::write(sub.join("refs.bib"), bib).unwrap();
+    }
+    let entry = marked(&dir, &["o/main.typ", "n/main.typ"], "main.typ");
+    assert!(entry.contains("files: (\"b/refs.bib\",)"), "{entry}");
+}
+
 #[test]
 fn files_read_through_a_computed_path_are_marked_or_listed() {
     if !typst_available() {
