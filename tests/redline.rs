@@ -3358,18 +3358,14 @@ fn side_by_side_shows_the_pages_of_a_changed_page_call() {
 }
 
 /// `old.typ` and `new.typ` in a new folder, each with `body`, a computed
-/// import, and a bibliography, which makes the proof be compiled again with
-/// the files the first compile read.
+/// import, and data read through a computed path, which makes the proof be
+/// compiled again with the files the first compile read.
 fn computed_import_project(name: &str, old: &str, new: &str) -> TempDir {
     let dir = temp_dir(name);
     std::fs::write(dir.join("t.typ"), "#let f = 1\n").unwrap();
-    std::fs::write(
-        dir.join("refs.bib"),
-        "@article{k, title={T}, author={A, B}, journal={J}, year={2020}}\n",
-    )
-    .unwrap();
+    std::fs::write(dir.join("d.json"), "{\"v\": 1}").unwrap();
     for (file, body) in [("old.typ", old), ("new.typ", new)] {
-        let src = format!("#import \"t.typ\"\n#import t: f\nOne @k.\n\n{body}\n\n#bibliography(\"refs.bib\")\n");
+        let src = format!("#import \"t.typ\"\n#import t: f\nOne #json(\"d\" + \".json\").v.\n\n{body}\n");
         std::fs::write(dir.join(file), src).unwrap();
     }
     dir
