@@ -2161,6 +2161,38 @@ fn bibliography_file_is_not_listed_when_its_changed_entries_are() {
     assert!(r.bib.files.is_empty(), "{:?}", r.bib.files);
 }
 
+/// Without the files the document read, a bibliography file is still
+/// compared, and listed where a change is in no cited entry.
+#[test]
+fn bibliography_file_with_a_changed_uncited_entry_is_listed() {
+    let read = |year: &'static str| {
+        move |p: &str| match p {
+            "main.typ" => Some(b"See @a.\n\n#bibliography(\"refs.bib\", full: true)\n".to_vec()),
+            "refs.bib" => Some(
+                format!("@book{{a, title={{A}}, year={{2000}}}}\n@book{{b, title={{B}}, year={{{year}}}}}\n")
+                    .into_bytes(),
+            ),
+            _ => None,
+        }
+    };
+    let (read_old, read_new) = (read("2001"), read("2002"));
+    let v = |read| Version {
+        label: "v".into(),
+        entry: "main.typ".into(),
+        read,
+    };
+    let r = redline(
+        &v(&read_old),
+        &v(&read_new),
+        FULL,
+        &History::default(),
+        Moves::Find,
+        None,
+    );
+    assert_eq!(r.bib.files, ["refs.bib"]);
+    assert!(r.checked.contains(&"refs.bib".to_string()));
+}
+
 #[test]
 fn replaced_word_counts_as_one_change() {
     let r = redline_of("Some old text.\n", "Some new text.\n");
@@ -2362,6 +2394,29 @@ fn commit(dir: &Path, path: &str, word: &str) {
 fn assert_compared(src: &str, old: &str, new: &str) {
     assert!(src.contains(&format!("#redline-del(gap: true)[{old}")), "{src}");
     assert!(src.contains(&format!("#redline-ins()[{new}")), "{src}");
+}
+
+/// The file that names the bibliography moved to another folder, so the
+/// bibliography file has a new path, and an entry the document shows changed.
+#[test]
+fn moved_bibliography_file_with_a_changed_uncited_entry_is_listed() {
+    if !typst_available() || typst_before_0_14() {
+        return;
+    }
+    let dir = temp_dir("moved-bib");
+    for (side, folder, year) in [("o", "a", 2001), ("n", "b", 2002)] {
+        let sub = dir.join(side).join(folder);
+        std::fs::create_dir_all(&sub).unwrap();
+        let main = format!("See @a.\n\n#include \"{folder}/x.typ\"\n");
+        std::fs::write(dir.join(side).join("main.typ"), main).unwrap();
+        std::fs::write(sub.join("x.typ"), "#bibliography(\"refs.bib\", full: true)\n").unwrap();
+        let bib = format!(
+            "@book{{a, title={{A}}, author={{X, Y}}, year={{2000}}}}\n@book{{b, title={{B}}, author={{Z, W}}, year={{{year}}}}}\n"
+        );
+        std::fs::write(sub.join("refs.bib"), bib).unwrap();
+    }
+    let entry = marked(&dir, &["o/main.typ", "n/main.typ"], "main.typ");
+    assert!(entry.contains("files: (\"b/refs.bib\",)"), "{entry}");
 }
 
 #[test]
