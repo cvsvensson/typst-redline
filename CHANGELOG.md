@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2
+
+Fixes, mostly for documents with a computed import such as `import cetz.draw: *`.
+
+- Side by side, the summary no longer lists every paragraph as not marked when the two versions are files with different names in one folder.
+- A file that only the new version includes is marked as new, also when the old version's folder holds a copy; before, the run could report no changes.
+- A file that the old version includes through a computed path and the new version through a literal path is shown inserted whole (see the known problems).
+- A document with a bibliography is compiled once instead of twice, and a changed bibliography entry that no citation explains is listed also with Typst 0.11 to 0.13.
+
 ## 0.1.1
 
 Security fixes for running the tool on documents and repositories from others.

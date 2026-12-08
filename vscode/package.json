@@ -2,7 +2,7 @@
   "name": "typst-redline",
   "displayName": "Typst Redline",
   "description": "Show what changed in a Typst document since a git commit, a review mark or another file, as a PDF with the changes marked. Needs the typst-redline and typst command-line tools.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "cvsvensson",
   "license": "MIT",
   "icon": "icon.png",
