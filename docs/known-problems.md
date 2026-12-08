@@ -56,6 +56,10 @@ Each of these was tried with the current version. Within each group, the ones a 
 - A git revision with a file whose path cannot be a file inside the project on this system, such as a name with a backslash on Windows, cannot be compared; the run stops with an error naming the file.
 - Jujutsu works in a repository colocated with git, with git commit hashes or bookmarks as revisions, not jj change ids or revsets. A repository that is not colocated, and other version control such as Mercurial or Subversion, are not read; compare two copies of the files instead.
 
+## VS Code extension
+
+- In a remote window (WSL, SSH, a container) the PDF opens only in VS Code and needs a PDF viewer extension; without one VS Code says it cannot show the file, which is next to the document as `<name>.redline.pdf`.
+
 ## Typst versions
 
 - The tests run with Typst 0.15.1 and 0.14.2 and also pass with 0.11.1; Typst 0.12 and 0.13 are not tested.

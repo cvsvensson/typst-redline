@@ -10,7 +10,7 @@ To see what changed:
 
 1. Open the main `.typ` file of the document.
 2. Run **Typst Redline: Show Changes...** with the compare button in the editor's title bar, from the Command Palette, or from the right-click menu of a `.typ` file in the Explorer.
-3. Pick what to show, or press Enter for the first entry of the list. The PDF opens beside the document if a PDF viewer extension is installed, otherwise in the system viewer.
+3. Pick what to show, or press Enter for the first entry of the list. The PDF opens beside the document if a PDF viewer extension is installed or the window is remote (WSL, SSH, a container), otherwise in the system viewer.
 4. When you have read it, run **Typst Redline: Mark as Reviewed**. It marks the commit that is checked out; uncommitted changes are not part of it.
 
 Outside a git repository, or with no commits to list, the command asks for the older version's file at once; *Typst Redline: Choose View* in the Command Palette changes the view there. To compare two files, select both in the Explorer, right-click and pick *Typst Redline: Show Changes Between These Files*; a short list asks which one is the newer version, offering the one changed last first.
@@ -37,5 +37,5 @@ Settings, with their defaults:
 - `typstRedline.executable`: `typst-redline`, and `typstRedline.typst`: empty, for `typst` on `PATH`.
 - `typstRedline.root`: empty, for the workspace folder, or the git repository if the workspace folder contains it.
 - `typstRedline.contextMenu`: `true`; `false` removes the right-click entries in the Explorer.
-- `typstRedline.openPdf`: `auto`; `editor` or `external` choose one place.
+- `typstRedline.openPdf`: `auto`; `editor` or `external` choose one place. A remote window always opens the PDF in VS Code, as the system viewer cannot open a file there.
 - `typstRedline.extraArgs`: empty; further arguments, such as `["--no-moves"]`, `["--graphics-markup", "new-only"]` or `["--", "--font-path", "fonts"]`. The command sets `--since`, `--to`, `-r`, `--layout`, `--each-commit` and `--steps` itself and refuses to run if this setting holds one of them.
