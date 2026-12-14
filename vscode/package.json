@@ -119,7 +119,7 @@
           "enumDescriptions": [
             "In VS Code if a PDF viewer extension is installed, otherwise in the system viewer",
             "In VS Code, beside the document (needs a PDF viewer extension)",
-            "In the system PDF viewer"
+            "In the system PDF viewer, except in a remote window (WSL, SSH, container), which opens it in VS Code"
           ],
           "description": "Where to open the PDF."
         }

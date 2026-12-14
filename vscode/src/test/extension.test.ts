@@ -238,6 +238,22 @@ suite("Typst Redline commands", () => {
     assert.strictEqual(runs[0].length, 5);
   });
 
+  test("in a remote window the PDF opens in VS Code even when the system viewer is chosen", async () => {
+    await config.update("openPdf", "external", vscode.ConfigurationTarget.Global);
+    const external: vscode.Uri[] = [];
+    const keys = ["remoteName", "openExternal"] as const;
+    const saved = keys.map((k) => Object.getOwnPropertyDescriptor(vscode.env, k)!);
+    Object.defineProperty(vscode.env, "remoteName", { get: () => "wsl", configurable: true });
+    Object.defineProperty(vscode.env, "openExternal", { value: async (u: vscode.Uri) => !!external.push(u), configurable: true });
+    try {
+      await show();
+    } finally {
+      keys.forEach((k, i) => Object.defineProperty(vscode.env, k, saved[i]));
+    }
+    assertOpenedPdf();
+    assert.deepStrictEqual(external, []);
+  });
+
   test("a file passed by a menu is compared, not the active editor", async () => {
     const dir = path.dirname(file);
     const other = path.join(dir, "other.typ");

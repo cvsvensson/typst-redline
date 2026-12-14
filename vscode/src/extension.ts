@@ -687,7 +687,9 @@ async function showChanges(clicked?: vscode.Uri, chosen?: Base, several = false)
   }
   const uri = vscode.Uri.file(path.resolve(path.dirname(file), pdf));
   const open = config.get<string>("openPdf");
-  if (open === "editor" || (open !== "external" && hasPdfEditor())) {
+  // In a remote window the system viewer gets a vscode-remote: link it cannot open, and
+  // vscode.extensions.all misses viewers that run locally, as most do.
+  if (open === "editor" || vscode.env.remoteName || (open !== "external" && hasPdfEditor())) {
     await vscode.commands.executeCommand("vscode.open", uri, {
       viewColumn: vscode.ViewColumn.Beside,
       preserveFocus: true,
