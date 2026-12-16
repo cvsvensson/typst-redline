@@ -2729,6 +2729,26 @@ fn untracked_files_belong_to_every_revision() {
 }
 
 #[test]
+fn files_of_a_nested_repository_belong_to_every_revision() {
+    if !typst_available() {
+        return;
+    }
+    let dir = repo("nested-repo", &["alpha"]);
+    std::fs::create_dir(dir.join("doc/vendor")).unwrap();
+    git(&dir.join("doc/vendor"), &["init", "-q"]);
+    std::fs::write(dir.join("doc/vendor/fig.svg"), SVG).unwrap();
+    std::fs::write(
+        dir.join("doc/main.typ"),
+        format!("{}\n#image(\"vendor/fig.svg\")\n", doc("beta")),
+    )
+    .unwrap();
+    git(&dir, &["add", "doc/main.typ"]);
+    git(&dir, &["commit", "-q", "-m", "figure"]);
+    let out = cli(&dir, &["doc/main.typ", "--since", "c-alpha..HEAD"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
 fn code_that_inspects_marked_content_is_marked_whole() {
     if !typst_available() {
         return;

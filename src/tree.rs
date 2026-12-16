@@ -34,7 +34,8 @@ impl Tree {
     }
 
     /// The working-tree files under the root that git does not track (none
-    /// for a directory), as a directory tree and their paths.
+    /// for a directory), as a directory tree and their paths. A repository
+    /// nested in the working tree is one path, of its folder.
     pub fn untracked(&self) -> Result<(Tree, Vec<String>), String> {
         match self {
             Tree::Dir(root) => Ok((Tree::Dir(root.clone()), vec![])),
@@ -173,6 +174,8 @@ fn ls(repo: &Path, prefix: &str, args: &[&str]) -> Result<Vec<String>, String> {
         .split(|&b| b == 0)
         .filter_map(|p| String::from_utf8(p.to_vec()).ok())
         .filter_map(|p| p.strip_prefix(prefix).map(str::to_string))
+        // git lists a nested repository as its folder with a trailing `/`.
+        .map(|p| p.trim_end_matches('/').to_string())
         .filter(|p| !p.is_empty())
         .map(|p| match plain_path(&p) {
             true => Ok(p),
